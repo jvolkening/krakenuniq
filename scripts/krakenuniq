@@ -70,6 +70,8 @@ my $report_file;
 my $print_sequence = 0;
 my $uid_mapping = 0;
 my $hll_precision = 12;
+my $batch_size = '16M';
+my $database_outer = 0;
 my $use_exact_counting = 0;
 my @cmdline = @ARGV;
 
@@ -91,6 +93,8 @@ GetOptions(
   "preload-size=s" => \$preload_size,
   "paired" => \$paired,
   "hll-precision=i", \$hll_precision,
+  "batch-size=s", \$batch_size,
+  "database-outer", \$database_outer,
   "exact", \$use_exact_counting,
   "check-names" => \$check_names,
   "gzip-compressed" => \$gunzip,
@@ -199,6 +203,8 @@ push @flags, "-r", $report_file if defined $report_file;
 push @flags, "-a", $db_prefix[0]."/taxDB";
 push @flags, "-s" if $print_sequence;
 push @flags, "-p", $hll_precision;
+push @flags, "-B", $batch_size;
+push @flags, "-D" if $database_outer;
 if ($uid_mapping) {
   my $uid_mapping_file = "$db_prefix[0]/uid_to_taxid.map";
   if (!-f $uid_mapping_file) {
@@ -217,7 +223,13 @@ if (! -f $db_prefix[0]."/taxDB") {
 
   my $cmd = "$CREATE_TAXDB $db_prefix[0]/taxonomy/names.dmp $db_prefix[0]/taxonomy/nodes.dmp > $db_prefix[0]/taxDB";
   print STDERR "$cmd\n";
-  system $cmd;
+  my $ret = system $cmd;
+  if ($ret) {
+    my $exit_code = $ret >> 8;
+    unlink "$db_prefix[0]/taxDB"
+        if (-e "$db_prefix[0]/taxDB");
+    die "$CREATE_TAXDB exited with error code $exit_code: $!\n";
+  }
 }
 
 my $DIR="./";
@@ -232,7 +244,13 @@ if ($paired) {
   $cmd.=" --check-names " if $check_names;
   $cmd.=join(" ",@ARGV);
   $cmd.=" 1>$DIR/$random_prefix.merged.fa 2>$DIR/$random_prefix.merged.err";
-  system($cmd);
+  my $ret = system($cmd);
+  if ($ret) {
+    my $exit_code = $ret >> 8;
+    unlink "$DIR/$random_prefix.merged.fa"
+      if (-e "$DIR/$random_prefix.merged.fa");
+    die "$READ_MERGER exited with error code $exit_code: $!\n";
+  }
   @ARGV=();
   push(@ARGV,"$DIR/$random_prefix.merged.fa");
 }
@@ -245,11 +263,15 @@ if (defined $report_file) {
     print $RF "# KrakenUniq v#####=VERSION=##### DATE:$date DB:@db_prefix DB_SIZE:$db_size WD:$wd\n# CL:$mycmd\n";
     close($RF)
 }
-system("$cmd @flags @ARGV");
+my $ret = system("$cmd @flags @ARGV");
 #die "$PROG: exec error: $!\n";
 if ($paired) {
   unlink("$DIR/$random_prefix.merged.fa");
   unlink("$DIR/$random_prefix.merged.err");
+}
+if ($ret) {
+  my $exit_code = $ret >> 8;
+  die "$cmd exited with error code $exit_code: $!\n";
 }
 
 sub usage {
@@ -278,6 +300,10 @@ Options:
                           Print no Kraken output for unclassified sequences
   --preload               Loads the entire DB into memory before classification
   --preload-size SIZE     Loads DB into memory in chunks of SIZE, e.g. 500M or 7G (if RAM is small), overrides --preload flag.  Can only be used with a single input database.
+  --batch-size SIZE       Loads query into memory in chunks of SIZE, e.g. 10M or 1G (default: 16M); a value of 0 disables feature (classic behavior)
+  --database-outer        Search all input blocks against each database in turn; uses temporary disk space
+                          in \$TMPDIR (or /tmp); cannot be combined with --quick, --preload-size,
+                          or --batch-size 0
   --paired                The two filenames provided are paired-end reads
   --check-names           Ensure each pair of reads have names that agree
                           with each other; ignored if --paired is not specified
