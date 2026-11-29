@@ -125,7 +125,7 @@ if ($do_count) {
 sort_kmers( $KMERS_SHRUNK, $KMERS_SORTED, $INDEX )
     if ($do_sort);
 
-# steps 4-7: compile full ID map, build taxDB, run set_lcas, # run compact_db
+# steps 4-7: compile full ID map, build taxDB, run set_lcas, run compact_db
 if ($do_lcas) {
     set_lcas( $KMERS_SORTED, $INDEX, $LCAS, $COUNTS, $FASTA_INPUTS );
     compact_db( $LCAS, $INDEX )
